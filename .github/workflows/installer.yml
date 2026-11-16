@@ -48,7 +48,7 @@ jobs:
     - name: Update vcpkg
       shell: pwsh
       run: |
-        $vcpkgCommit = '5363acb796e576328288fae60c25304e227e9839'
+        $vcpkgCommit = '414b5330a184ea5fbc6ca29f7960b189f6b0392f'
         pushd "$env:VCPKG_INSTALLATION_ROOT"
         git fetch origin $vcpkgCommit
         git reset --hard $vcpkgCommit
