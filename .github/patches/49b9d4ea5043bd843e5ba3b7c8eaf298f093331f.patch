@@ -1,4 +1,4 @@
-From 43c6ebc1acd3db102e57e8d702b64cd3363653a4 Mon Sep 17 00:00:00 2001
+From 49b9d4ea5043bd843e5ba3b7c8eaf298f093331f Mon Sep 17 00:00:00 2001
 From: Levin Li <lilinfeng303@outlook.com>
 Date: Sat, 21 Nov 2026 17:36:22 -0800
 Subject: [PATCH] Support multiple Lua hooks
@@ -1200,7 +1200,7 @@ index e0d469e3a730997c1c9eebcedfd9c007e876640e..2f869a43e3c8c5c9713d72e32fc4d410
   private:
      CelestiaCore *m_appCore;
 diff --git a/src/celscript/lua/CMakeLists.txt b/src/celscript/lua/CMakeLists.txt
-index 62156f81e00212ef8772dca7c38d54e68f6cd5a2..773176a38e7146dd259c6241cd137e8a8f4a8dcc 100644
+index 62156f81e00212ef8772dca7c38d54e68f6cd5a2..6c49c887b9a8cd92287acf5c732bc871e16530bd 100644
 --- a/src/celscript/lua/CMakeLists.txt
 +++ b/src/celscript/lua/CMakeLists.txt
 @@ -31,3 +31,7 @@ set(CELX_SOURCES
@@ -1208,11 +1208,11 @@ index 62156f81e00212ef8772dca7c38d54e68f6cd5a2..773176a38e7146dd259c6241cd137e8a
  
  add_library(celluascript OBJECT ${CELX_SOURCES})
 +if(APPLE AND LUAJIT_FOUND)
-+  # LuaJIT must unwind through checkTimeslice to reach the protected Lua call.
-+  set_property(SOURCE celx.cpp APPEND PROPERTY COMPILE_OPTIONS -funwind-tables)
++  # LuaJIT errors must unwind through native frames to reach protected Lua calls.
++  target_compile_options(celluascript PRIVATE -funwind-tables)
 +endif()
 diff --git a/src/celscript/lua/celx.cpp b/src/celscript/lua/celx.cpp
-index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a637a60ecc 100644
+index e31e2025a9fd122458997f1417e0d77e88516918..ecef02d0d4f4b3ddca148641e4fce5922e08350a 100644
 --- a/src/celscript/lua/celx.cpp
 +++ b/src/celscript/lua/celx.cpp
 @@ -12,10 +12,12 @@
@@ -1368,7 +1368,22 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      {
          // timeslice expired, make every instruction (including pcall) fail:
          lua_sethook(costate, checkTimeslice, LUA_MASKCOUNT, 1);
-@@ -426,62 +469,34 @@ static const char* readStreamChunk(lua_State* /*unused*/, void* udata, size_t* s
+@@ -375,8 +418,12 @@ static int resumeLuaThread(lua_State *L, lua_State *co, int narg)
+ #if LUA_VERSION_NUM < 504
+         nres = lua_gettop(co);
+ #endif
+-        //if (!lua_checkstack(L, narg))
+-        //   luaL_error(L, "too many results to resume");
++        // tick() consumes only a single yielded delay, not script return values.
++        if (status == 0 || nres != 1)
++        {
++            lua_pop(co, nres);
++            return 0;
++        }
+         lua_xmove(co, L, nres);  // move yielded values
+         return nres;
+     }
+@@ -426,62 +473,34 @@ static const char* readStreamChunk(lua_State* /*unused*/, void* udata, size_t* s
  }
  
  
@@ -1450,7 +1465,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      {
          GetLogger()->error("Error while executing keyboard-callback: {}\n",
                             lua_tostring(costate, -1));
-@@ -527,8 +542,7 @@ bool LuaState::handleKeyEvent(const char* key)
+@@ -527,8 +546,7 @@ bool LuaState::handleKeyEvent(const char* key)
          lua_pushstring(costate, key);   // the default key handler accepts the key name as an argument
          lua_settable(costate, -3);
  
@@ -1460,7 +1475,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          {
              GetLogger()->error("Error while executing keyboard callback: {}\n",
                                 lua_tostring(costate, -1));
-@@ -581,8 +595,7 @@ bool LuaState::handleMouseButtonEvent(float x, float y, int button, bool down)
+@@ -581,8 +599,7 @@ bool LuaState::handleMouseButtonEvent(float x, float y, int button, bool down)
          lua_pushnumber(costate, y);
          lua_settable(costate, -3);
  
@@ -1470,7 +1485,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          {
              GetLogger()->error("Error while executing keyboard callback: {}\n",
                                 lua_tostring(costate, -1));
-@@ -632,8 +645,7 @@ bool LuaState::handleTickEvent(double dt)
+@@ -632,8 +649,7 @@ bool LuaState::handleTickEvent(double dt)
          lua_pushnumber(costate, dt);   // the default key handler accepts the key name as an argument
          lua_settable(costate, -3);
  
@@ -1480,7 +1495,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          {
              GetLogger()->error("Error while executing tick callback: {}\n",
                                 lua_tostring(costate, -1));
-@@ -662,6 +674,7 @@ int LuaState::loadScript(istream& in, const std::filesystem::path& streamname)
+@@ -662,6 +678,7 @@ int LuaState::loadScript(istream& in, const std::filesystem::path& streamname)
      info.in = &in;
  
      const std::string streamNameUTF8 = celestia::util::PathToString(streamname);
@@ -1488,7 +1503,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
  
      if (streamname != "string")
      {
-@@ -677,6 +690,12 @@ int LuaState::loadScript(istream& in, const std::filesystem::path& streamname)
+@@ -677,6 +694,12 @@ int LuaState::loadScript(istream& in, const std::filesystem::path& streamname)
      int status = lua_load(state, readStreamChunk, &info,
                            streamNameUTF8.c_str());
  #endif
@@ -1501,7 +1516,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      if (status != 0)
          cout << "Error loading script: " << lua_tostring(state, -1) << '\n';
  
-@@ -702,8 +721,11 @@ int LuaState::resume()
+@@ -702,8 +725,11 @@ int LuaState::resume()
      if (co != costate)
          return 0;
  
@@ -1515,7 +1530,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      if (nArgs < 0)
      {
          alive = false;
-@@ -720,13 +742,6 @@ int LuaState::resume()
+@@ -720,13 +746,6 @@ int LuaState::resume()
          return 1; // just the error string
      }
  
@@ -1529,7 +1544,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      // The thread status is zero if it has terminated normally
      if (lua_status(co) == 0)
          alive = false;
-@@ -764,52 +779,6 @@ bool LuaState::tick(double dt)
+@@ -764,52 +783,6 @@ bool LuaState::tick(double dt)
      if (!isAlive())
          return false;
  
@@ -1582,7 +1597,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
      if (dt == 0 || scriptAwakenTime > getTime())
          return false;
  
-@@ -835,31 +804,58 @@ bool LuaState::tick(double dt)
+@@ -835,31 +808,58 @@ bool LuaState::tick(double dt)
  }
  
  
@@ -1654,7 +1669,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          default:
              GetLogger()->error("Unknown script system access policy {}", static_cast<int>(policy));
          }
-@@ -1190,6 +1186,12 @@ void LuaState::setLuaHookEventHandlerEnabled(bool enable)
+@@ -1190,6 +1190,12 @@ void LuaState::setLuaHookEventHandlerEnabled(bool enable)
  }
  
  
@@ -1667,7 +1682,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
  bool LuaState::callLuaHook(void* obj, const char* method)
  {
      if (!eventHandlerEnabled)
-@@ -1211,11 +1213,9 @@ bool LuaState::callLuaHook(void* obj, const char* method)
+@@ -1211,11 +1217,9 @@ bool LuaState::callLuaHook(void* obj, const char* method)
          lua_pushvalue(costate, -2);          // push the Lua object the stack
          lua_remove(costate, -3);        // remove the Lua object from the stack
  
@@ -1681,7 +1696,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          }
          else
          {
-@@ -1255,11 +1255,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, const char* keyName)
+@@ -1255,11 +1259,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, const char* keyName)
  
          lua_pushstring(costate, keyName);    // push the char onto the stack
  
@@ -1695,7 +1710,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          }
          else
          {
-@@ -1300,11 +1298,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, float x, float y)
+@@ -1300,11 +1302,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, float x, float y)
          lua_pushnumber(costate, x);          // push x onto the stack
          lua_pushnumber(costate, y);          // push y onto the stack
  
@@ -1709,7 +1724,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          }
          else
          {
-@@ -1346,11 +1342,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, float x, float y, int
+@@ -1346,11 +1346,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, float x, float y, int
          lua_pushnumber(costate, y);          // push y onto the stack
          lua_pushnumber(costate, b);          // push b onto the stack
  
@@ -1723,7 +1738,7 @@ index e31e2025a9fd122458997f1417e0d77e88516918..b282bdf9f472e04fca2b0afba221f9a6
          }
          else
          {
-@@ -1389,11 +1383,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, double dt)
+@@ -1389,11 +1387,9 @@ bool LuaState::callLuaHook(void* obj, const char* method, double dt)
          lua_remove(costate, -3);             // remove the Lua object from the stack
          lua_pushnumber(costate, dt);
  
@@ -2263,7 +2278,7 @@ index 6a026334a92bd1decd65c90151340ebbcb57b535..cd92d557b7ff6ef3ef9bb9d856020d39
      friend bool CreateLuaEnvironment(CelestiaCore*, const CelestiaConfig*, ProgressNotifier*);
  };
 diff --git a/test/integration/celx_concurrency_test.cpp b/test/integration/celx_concurrency_test.cpp
-index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41fa3d79ae1 100644
+index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b734fc20d 100644
 --- a/test/integration/celx_concurrency_test.cpp
 +++ b/test/integration/celx_concurrency_test.cpp
 @@ -8,16 +8,21 @@
@@ -2347,7 +2362,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41f
      }
  
      ~ScriptFixture() override
-@@ -87,6 +122,392 @@ public:
+@@ -87,6 +122,404 @@ public:
  
  TEST_SUITE_BEGIN("Concurrent CELX scripts");
  
@@ -2417,6 +2432,18 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41f
 +    std::istringstream failed;
 +    failed.setstate(std::ios::badbit);
 +    CHECK(state.loadScript(failed, "failed.lua") != 0);
++}
++
++TEST_CASE("Lua hook initialization discards unused return values")
++{
++    ScriptFixture fixture;
++    LuaState state;
++    REQUIRE(state.init(&fixture.core));
++    REQUIRE(state.loadScript("return (table.unpack or unpack)({}, 1, 128)") == 0);
++    REQUIRE(state.createThread());
++    const int top = lua_gettop(state.getState());
++    REQUIRE(state.runHookInitialization());
++    CHECK(lua_gettop(state.getState()) == top);
 +}
 +
 +TEST_CASE("Scripted-object contexts outlive hook finalizers and close before simulation teardown")
@@ -2740,7 +2767,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41f
  TEST_CASE("A waiting script does not stall another script or share its Lua globals")
  {
      ScriptFixture fixture;
-@@ -191,6 +612,31 @@ TEST_CASE("Changing the script run mode setting affects subsequent default launc
+@@ -191,6 +624,31 @@ TEST_CASE("Changing the script run mode setting affects subsequent default launc
      CHECK(fixture.errors.empty());
  }
  
@@ -2772,7 +2799,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41f
  TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead of a replacement")
  {
      for (std::string_view trigger : { "external", "tick", "keyboard" })
-@@ -244,26 +690,6 @@ TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead
+@@ -244,26 +702,6 @@ TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead
      }
  }
  
@@ -2799,7 +2826,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..8d695742c8609ed969f7fede640cc41f
  TEST_CASE("Concurrent children start paused without pausing their parent")
  {
      for (std::string_view child : { "child.celx", "child.cel" })
-@@ -370,113 +796,95 @@ TEST_CASE("A completed script cannot release another script's keyboard capture")
+@@ -370,113 +808,95 @@ TEST_CASE("A completed script cannot release another script's keyboard capture")
      CHECK(fixture.errors.empty());
  }
  

@@ -1,4 +1,4 @@
-From 6b08c10653aa3b0348797af9cc173d15661ee6e9 Mon Sep 17 00:00:00 2001
+From 18fe36a8d1a1feb424d27c7dc8e6cb5fdf998125 Mon Sep 17 00:00:00 2001
 From: Levin Li <lilinfeng303@outlook.com>
 Date: Mon, 30 Nov 2026 12:10:19 -0800
 Subject: [PATCH] Merge adjacent ring halves within a depth partition

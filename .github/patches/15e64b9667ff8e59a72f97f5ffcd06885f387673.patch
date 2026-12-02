@@ -1,4 +1,4 @@
-From eec49f419ad437de14db5c4626f4fa52a6540851 Mon Sep 17 00:00:00 2001
+From 15e64b9667ff8e59a72f97f5ffcd06885f387673 Mon Sep 17 00:00:00 2001
 From: Levin Li <lilinfeng303@outlook.com>
 Date: Sat, 28 Nov 2026 16:59:05 -0800
 Subject: [PATCH] Keep ring radii independent of host mesh scale
