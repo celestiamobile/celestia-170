@@ -1,14 +1,14 @@
-From 49b9d4ea5043bd843e5ba3b7c8eaf298f093331f Mon Sep 17 00:00:00 2001
+From cba770a12117cf5b3f86de096e3f52660aa39c20 Mon Sep 17 00:00:00 2001
 From: Levin Li <lilinfeng303@outlook.com>
 Date: Sat, 21 Nov 2026 17:36:22 -0800
 Subject: [PATCH] Support multiple Lua hooks
 
 
 diff --git a/celestia.cfg.in b/celestia.cfg.in
-index 276c10d2919bb245fcaaa6f37bc45bdc2c2636a6..b439fdd1571163dc5259ecee1daabdc42fe65281 100644
+index 276c10d2919bb245fcaaa6f37bc45bdc2c2636a6..e72af25818751dc13fafd7366968f583bbba5bba 100644
 --- a/celestia.cfg.in
 +++ b/celestia.cfg.in
-@@ -359,6 +359,18 @@ StarTextures
+@@ -359,6 +359,19 @@ StarTextures
    ScriptRunMode "replace"
  
  
@@ -16,8 +16,9 @@ index 276c10d2919bb245fcaaa6f37bc45bdc2c2636a6..b439fdd1571163dc5259ecee1daabdc4
 +# LuaHook loads trusted Lua files with unrestricted system access.
 +# A single filename or an array of filenames is accepted. Each file has
 +# its own Lua state and registers callbacks with celestia:setluahook.
-+# Hooks run in configuration order. Input dispatch stops when a hook
-+# consumes the event; tick and renderoverlay callbacks run for all hooks.
++# Tick and renderoverlay run for all hooks in configuration order, so the
++# last overlay draws on top. Keyboard and mouse input visit hooks in reverse
++# order and stop at the first hook that consumes the event.
 +# When scripted orbits and rotations share a hook context, they use the
 +# first loaded hook's state.
 +#------------------------------------------------------------------------
@@ -27,7 +28,7 @@ index 276c10d2919bb245fcaaa6f37bc45bdc2c2636a6..b439fdd1571163dc5259ecee1daabdc4
  #------------------------------------------------------------------------
  # CELX-scripts can request permission to perform dangerous operations,
  # such as reading, writing and deleting files or executing external
-@@ -366,7 +378,8 @@ StarTextures
+@@ -366,7 +379,8 @@ StarTextures
  # data or compromise system security.
  # The following parameter determines what Celestia does upon such
  # requests:
@@ -1934,10 +1935,10 @@ index 63705fcf2f16bd5396be7d7cc1936c790596aa42..d6c13236451a7d8e79e9b91fda75da4d
  
      return 0;
 diff --git a/src/celscript/lua/luascript.cpp b/src/celscript/lua/luascript.cpp
-index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be8b8e0aa9 100644
+index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..aa298cd16da5ed0fe6f76bbad98bcc6c5aafce53 100644
 --- a/src/celscript/lua/luascript.cpp
 +++ b/src/celscript/lua/luascript.cpp
-@@ -7,6 +7,7 @@
+@@ -7,10 +7,13 @@
  // as published by the Free Software Foundation; either version 2
  // of the License, or (at your option) any later version.
  
@@ -1945,7 +1946,13 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
  #include <set>
  #include <string>
  #include <filesystem>
-@@ -85,9 +86,9 @@ bool LuaScript::wantsKeyboard() const
+ #include <fstream>
++#include <ranges>
++#include <string_view>
+ 
+ #include <fmt/ostream.h>
+ 
+@@ -85,9 +88,9 @@ bool LuaScript::wantsKeyboard() const
      return m_celxScript->wantsKeyboard();
  }
  
@@ -1957,7 +1964,7 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
  }
  
  bool LuaScriptPlugin::isOurFile(const std::filesystem::path &p) const
-@@ -125,29 +126,63 @@ unique_ptr<IScript> LuaScriptPlugin::loadScript(const std::filesystem::path &pat
+@@ -125,29 +128,71 @@ unique_ptr<IScript> LuaScriptPlugin::loadScript(const std::filesystem::path &pat
      return script;
  }
  
@@ -1980,17 +1987,25 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
 +}
 +
 +template<typename... Args>
-+bool LuaHook::dispatch(const char* method, bool stopOnHandled, Args... args) const
++bool LuaHook::dispatch(const char* method, Dispatch mode, Args... args) const
 +{
++    auto callHook = [&](const auto& state) { return state->callLuaHook(appCore(), method, args...); };
++    if (mode == Dispatch::Input)
++    {
++        for (const auto& state : std::views::reverse(m_states))
++            if (callHook(state))
++                return true;
++        return false;
++    }
++
 +    bool handled = false;
 +    for (const auto& state : m_states)
 +    {
-+        if (state->callLuaHook(appCore(), method, args...))
-+        {
-+            handled = true;
-+            if (stopOnHandled)
-+                break;
-+        }
++        if (!callHook(state))
++            continue;
++        if (mode == Dispatch::Resize)
++            return true;
++        handled = true;
 +    }
 +    return handled;
 +}
@@ -1998,35 +2013,35 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
  bool LuaHook::call(const char *method) const
  {
 -    return m_state->callLuaHook(appCore(), method);
-+    return dispatch(method, false);
++    return dispatch(method, Dispatch::Broadcast);
  }
  
  bool LuaHook::call(const char *method, const char *keyName) const
  {
 -    return m_state->callLuaHook(appCore(), method, keyName);
-+    return dispatch(method, true, keyName);
++    return dispatch(method, Dispatch::Input, keyName);
  }
  
  bool LuaHook::call(const char *method, float x, float y) const
  {
 -    return m_state->callLuaHook(appCore(), method, x, y);
-+    return dispatch(method, true, x, y);
++    return dispatch(method, std::string_view(method) == "resize" ? Dispatch::Resize : Dispatch::Input, x, y);
  }
  
  bool LuaHook::call(const char *method, float x, float y, int b) const
  {
 -    return m_state->callLuaHook(appCore(), method, x, y, b);
-+    return dispatch(method, true, x, y, b);
++    return dispatch(method, Dispatch::Input, x, y, b);
  }
  
  bool LuaHook::call(const char *method, double dt) const
  {
 -    return m_state->callLuaHook(appCore(), method, dt);
-+    return dispatch(method, false, dt);
++    return dispatch(method, Dispatch::Broadcast, dt);
  }
  
  class LuaPathFinder
-@@ -201,101 +236,125 @@ static string lua_path(const CelestiaConfig *config)
+@@ -201,101 +246,125 @@ static string lua_path(const CelestiaConfig *config)
      return LuaPath;
  }
  
@@ -2145,8 +2160,7 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
 +         m_privateContexts.back()->hasSystemAccess()))
 +        createPrivateContext(lua_path(appCore()->getConfig()));
 +}
- 
--            while (!luaHook->tick(0.1)) ;
++
 +// Initialize the Lua hooks as well as the Lua state for scripted
 +// objects. Each Lua hook operates in a different Lua state than user loaded
 +// scripts. It always has file system access via the IO package. If the script
@@ -2165,7 +2179,8 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
 +    std::erase(hookPaths, std::filesystem::path{});
 +    if (hookPaths.empty())
 +        hookPaths.emplace_back();
-+
+ 
+-            while (!luaHook->tick(0.1)) ;
 +    bool success = true;
 +    for (const auto& path : hookPaths)
 +    {
@@ -2224,7 +2239,7 @@ index e0faae70f3d3665b8d7f8a40ba46a7130fcc55d8..4f06fe7c8dd624a43ebe8d11c723b3be
  
  }
 diff --git a/src/celscript/lua/luascript.h b/src/celscript/lua/luascript.h
-index 6a026334a92bd1decd65c90151340ebbcb57b535..cd92d557b7ff6ef3ef9bb9d856020d39fe6b5aa7 100644
+index 6a026334a92bd1decd65c90151340ebbcb57b535..68ff7a6e657d14c8773a6161d7df6bf92e09d55b 100644
 --- a/src/celscript/lua/luascript.h
 +++ b/src/celscript/lua/luascript.h
 @@ -11,6 +11,7 @@
@@ -2244,7 +2259,7 @@ index 6a026334a92bd1decd65c90151340ebbcb57b535..cd92d557b7ff6ef3ef9bb9d856020d39
  
   private:
      CelestiaCore *m_appCore;
-@@ -63,20 +64,28 @@ class LuaHook : public IScriptHook
+@@ -63,20 +64,29 @@ class LuaHook : public IScriptHook
   public:
      LuaHook() = delete;
      LuaHook(CelestiaCore *appCore) : IScriptHook(appCore) {};
@@ -2268,8 +2283,9 @@ index 6a026334a92bd1decd65c90151340ebbcb57b535..cd92d557b7ff6ef3ef9bb9d856020d39
   private:
 -    std::unique_ptr<LuaState> m_state;
 +    bool createPrivateContext(const std::string&);
++    enum class Dispatch { Broadcast, Input, Resize };
 +    template<typename... Args>
-+    bool dispatch(const char* method, bool stopOnHandled, Args... args) const;
++    bool dispatch(const char* method, Dispatch mode, Args... args) const;
 +
 +    std::vector<std::unique_ptr<LuaState>> m_states;
 +    // Catalog objects keep their original VM even if startup policy changes.
@@ -2278,7 +2294,7 @@ index 6a026334a92bd1decd65c90151340ebbcb57b535..cd92d557b7ff6ef3ef9bb9d856020d39
      friend bool CreateLuaEnvironment(CelestiaCore*, const CelestiaConfig*, ProgressNotifier*);
  };
 diff --git a/test/integration/celx_concurrency_test.cpp b/test/integration/celx_concurrency_test.cpp
-index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b734fc20d 100644
+index 52eec7860a1312c25cf793e060596f657ce0df9d..dcd1797f0ae1641ba070dc1f36ef6dd2c0a2a976 100644
 --- a/test/integration/celx_concurrency_test.cpp
 +++ b/test/integration/celx_concurrency_test.cpp
 @@ -8,16 +8,21 @@
@@ -2362,7 +2378,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
      }
  
      ~ScriptFixture() override
-@@ -87,6 +122,404 @@ public:
+@@ -87,6 +122,442 @@ public:
  
  TEST_SUITE_BEGIN("Concurrent CELX scripts");
  
@@ -2599,15 +2615,14 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
 +    CHECK(fixture.errors.empty());
 +}
 +
-+TEST_CASE("Configured Lua hooks dispatch input in order until consumed and isolate callback errors")
++TEST_CASE("Configured Lua hooks dispatch input front to back until consumed and isolate callback errors")
 +{
 +    ScriptFixture fixture("Configuration {}", {
 +        { "first.lua", R"(
 +            celestia:setluahook({
 +                charentered = function(self, key)
-+                    if key == "e" then error({reason = "expected hook callback failure"}) end
 +                    celestia:settimescale(celestia:gettimescale() * 10 + 1)
-+                    return key == "y"
++                    return true
 +                end
 +            })
 +        )" },
@@ -2615,26 +2630,65 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
 +            celestia:setluahook({
 +                charentered = function(self, key)
 +                    celestia:settimescale(celestia:gettimescale() * 10 + 2)
-+                    return true
++                    return key ~= "x"
 +                end
 +            })
 +        )" },
 +        { "third.lua", R"(
 +            celestia:setluahook({
 +                charentered = function(self, key)
-+                    celestia:settimescale(999)
++                    if key == "e" then error({reason = "expected hook callback failure"}) end
++                    celestia:settimescale(celestia:gettimescale() * 10 + 3)
++                    return key == "s"
++                end
++            })
++        )" }
++    });
++    for (char key : { 'x', 'y', 'e', 's' })
++    {
++        fixture.core.getSimulation()->setTimeScale(0);
++        fixture.core.charEntered(key);
++        CHECK(fixture.value() == (key == 'x' ? 321 : key == 'y' ? 32 : key == 'e' ? 2 : 3));
++    }
++    CHECK(fixture.errors.empty());
++}
++
++TEST_CASE("Overlapping hook buttons deliver the tap to the front button only")
++{
++    ScriptFixture fixture("Configuration {}", {
++        { "back.lua", R"(
++            celestia:setluahook({
++                mousebuttondown = function() celestia:settimescale(celestia:gettimescale()+1); return true end,
++                mousebuttonup = function() celestia:settimescale(celestia:gettimescale()+10); return true end
++            })
++        )" },
++        { "front.lua", R"(
++            local pressed = false
++            celestia:setluahook({
++                mousebuttondown = function(self, x)
++                    pressed = x < 50
++                    return pressed
++                end,
++                mousebuttonup = function()
++                    if not pressed then return false end
++                    pressed = false
++                    celestia:settimescale(celestia:gettimescale()+100)
 +                    return true
 +                end
 +            })
 +        )" }
 +    });
-+    for (char key : { 'x', 'y', 'e' })
++
++    fixture.core.getSimulation()->setTimeScale(0);
++    auto tap = [&](float x)
 +    {
-+        fixture.core.getSimulation()->setTimeScale(0);
-+        fixture.core.charEntered(key);
-+        CHECK(fixture.value() == (key == 'x' ? 12 : key == 'y' ? 1 : 2));
-+    }
-+    CHECK(fixture.errors.empty());
++        fixture.core.mouseButtonDown(x, 10, CelestiaCore::LeftButton);
++        fixture.core.mouseButtonUp(x, 10, CelestiaCore::LeftButton);
++    };
++    tap(10);
++    CHECK(fixture.value() == 100);
++    tap(60);
++    CHECK(fixture.value() == 111);
 +}
 +
 +TEST_CASE("A failed configured Lua hook load does not prevent later hooks from running")
@@ -2767,7 +2821,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
  TEST_CASE("A waiting script does not stall another script or share its Lua globals")
  {
      ScriptFixture fixture;
-@@ -191,6 +624,31 @@ TEST_CASE("Changing the script run mode setting affects subsequent default launc
+@@ -191,6 +662,31 @@ TEST_CASE("Changing the script run mode setting affects subsequent default launc
      CHECK(fixture.errors.empty());
  }
  
@@ -2799,7 +2853,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
  TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead of a replacement")
  {
      for (std::string_view trigger : { "external", "tick", "keyboard" })
-@@ -244,26 +702,6 @@ TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead
+@@ -244,26 +740,6 @@ TEST_CASE("Canceled cleanup callbacks cannot launch scripts alongside or instead
      }
  }
  
@@ -2826,7 +2880,7 @@ index 52eec7860a1312c25cf793e060596f657ce0df9d..0437ca432e95b3466a9867667216088b
  TEST_CASE("Concurrent children start paused without pausing their parent")
  {
      for (std::string_view child : { "child.celx", "child.cel" })
-@@ -370,113 +808,95 @@ TEST_CASE("A completed script cannot release another script's keyboard capture")
+@@ -370,113 +846,95 @@ TEST_CASE("A completed script cannot release another script's keyboard capture")
      CHECK(fixture.errors.empty());
  }
  

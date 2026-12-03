@@ -1,4 +1,4 @@
-From 46b6620b1ed2fcd129d80afe42d8af901f1ae6ba Mon Sep 17 00:00:00 2001
+From 1cd40cb9a9accafb7b8e2a64330165a71316ad82 Mon Sep 17 00:00:00 2001
 From: Levin Li <lilinfeng303@outlook.com>
 Date: Sun, 29 Nov 2026 00:06:24 -0800
 Subject: [PATCH] Stabilize ring rendering across depth partitions
