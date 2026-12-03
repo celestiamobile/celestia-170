@@ -3,4 +3,4 @@ cba770a12117cf5b3f86de096e3f52660aa39c20.patch Support multiple Lua hooks and ro
 6b6caf6c71da8939c51112d501f94e55195a4518.patch Keep ring radii independent of the host mesh scale.
 1cd40cb9a9accafb7b8e2a64330165a71316ad82.patch Stabilize ring rendering across depth partitions.
 8ba6e3ccca6c801a7cfa4a7269817c1a709a56d6.patch Merge adjacent ring halves within a depth partition while preserving transparent compositing order.
-fab2918c85111e9df305cd68deac2acca9c9c4a6.patch Preserve the final orbit segment when adjacent samples round to the same vertex.
+6369d606df64b195d64b3f8db4514822d161ec5f.patch Preserve orbit segments and safely discard strips that round to a single vertex.
