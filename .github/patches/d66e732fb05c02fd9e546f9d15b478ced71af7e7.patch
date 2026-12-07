@@ -5,10 +5,10 @@ Subject: [PATCH] Support cooperative concurrent script execution
 
 
 diff --git a/celestia.cfg.in b/celestia.cfg.in
-index fb3dbe36c150bd83efd7487155d6bc09d7ab06e0..276c10d2919bb245fcaaa6f37bc45bdc2c2636a6 100644
+index 83337eccb284828f6b1aaa1553995eb25e48769f..cacc4a8e435e3bb2c2dbffa98c7769989c63dfb8 100644
 --- a/celestia.cfg.in
 +++ b/celestia.cfg.in
-@@ -348,6 +348,17 @@ StarTextures
+@@ -354,6 +354,17 @@ StarTextures
    ScriptScreenshotDirectory ""
  
  
@@ -27,10 +27,10 @@ index fb3dbe36c150bd83efd7487155d6bc09d7ab06e0..276c10d2919bb245fcaaa6f37bc45bdc
  # CELX-scripts can request permission to perform dangerous operations,
  # such as reading, writing and deleting files or executing external
 diff --git a/src/celestia/celestiacore.cpp b/src/celestia/celestiacore.cpp
-index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23f6dc8cbe 100644
+index d4ec8f85071d996a1f65a731a57c968591e81107..7ea6ec68d6c5263b898a812483ad8ac4e12c250c 100644
 --- a/src/celestia/celestiacore.cpp
 +++ b/src/celestia/celestiacore.cpp
-@@ -218,6 +218,9 @@ CelestiaCore::CelestiaCore() :
+@@ -213,6 +213,9 @@ CelestiaCore::CelestiaCore() :
  
  CelestiaCore::~CelestiaCore()
  {
@@ -40,7 +40,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
      if (movieCapture != nullptr)
          recordEnd();
  
-@@ -395,39 +398,64 @@ void showSelectionInfo(const Selection& sel)
+@@ -393,39 +396,64 @@ void showSelectionInfo(const Selection& sel)
  
  void CelestiaCore::cancelScript()
  {
@@ -116,7 +116,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
  }
  
  
-@@ -447,9 +475,11 @@ void CelestiaCore::mouseButtonDown(float x, float y, int button)
+@@ -445,9 +473,11 @@ void CelestiaCore::mouseButtonDown(float x, float y, int button)
      dragStart = newLocation;
  
  #ifdef CELX
@@ -130,7 +130,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
              return;
      }
  #endif
-@@ -479,9 +509,11 @@ void CelestiaCore::mouseButtonUp(float x, float y, int button)
+@@ -477,9 +507,11 @@ void CelestiaCore::mouseButtonUp(float x, float y, int button)
          return;
  
  #ifdef CELX
@@ -144,7 +144,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
              return;
      }
  #endif
-@@ -936,12 +968,12 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
+@@ -923,12 +955,12 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
  
  
  #ifdef CELX
@@ -162,7 +162,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
      }
  
  #endif
-@@ -953,12 +985,14 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
+@@ -940,12 +972,14 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
      }
  
  #ifdef CELX
@@ -179,7 +179,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
                  return;
          }
      }
-@@ -1142,8 +1176,7 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
+@@ -1129,8 +1163,7 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
              resumeAudioIfNeeded();
  #endif
  
@@ -189,7 +189,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
              sim->setPauseState(false);
          }
          else
-@@ -1157,21 +1190,12 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
+@@ -1144,21 +1177,12 @@ void CelestiaCore::charEntered(const char *c_p, int modifiers)
              // If there's a script running then pause it.  This has the
              // potentially confusing side effect of rendering nonfunctional
              // goto, center, and other movement commands.
@@ -213,7 +213,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
                  flash(_("Time and script are paused"));
              else
                  flash(_("Time is paused"));
-@@ -1739,8 +1763,8 @@ void CelestiaCore::tick(double dt)
+@@ -1726,8 +1750,8 @@ void CelestiaCore::tick(double dt)
      if (movieCapture != nullptr && recording)
          dt = 1.0 / static_cast<double>(movieCapture->getFrameRate());
  
@@ -224,7 +224,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
          dt = 0.0;
  
      timeInfo.currentTime += dt;
-@@ -1910,16 +1934,10 @@ void CelestiaCore::tick(double dt)
+@@ -1897,16 +1921,10 @@ void CelestiaCore::tick(double dt)
          sim->orbit(q);
      }
  
@@ -244,7 +244,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
      }
      if (m_scriptHook != nullptr)
          m_scriptHook->call("tick", dt);
-@@ -2219,7 +2237,7 @@ bool CelestiaCore::viewUpdateRequired() const
+@@ -2206,7 +2224,7 @@ bool CelestiaCore::viewUpdateRequired() const
          observersMoving ||
          dollyMotion != 0.0 ||
          zoomMotion != 0.0 ||
@@ -253,7 +253,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
          renderer->settingsHaveChanged())
      {
          return true;
-@@ -2418,7 +2436,7 @@ void CelestiaCore::renderOverlay()
+@@ -2405,7 +2423,7 @@ void CelestiaCore::renderOverlay()
      if (m_scriptHook != nullptr)
          m_scriptHook->call("renderoverlay");
  
@@ -262,7 +262,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
  }
  
  
-@@ -2713,6 +2731,16 @@ bool CelestiaCore::initSimulation(const std::filesystem::path& configFileName,
+@@ -2700,6 +2718,16 @@ bool CelestiaCore::initSimulation(const std::filesystem::path& configFileName,
              GetLogger()->warn("Unknown temperature scale {}\n", config->temperatureScale);
      }
  
@@ -279,7 +279,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
      if (!config->scriptSystemAccessPolicy.empty())
      {
          if (compareIgnoringCase(config->scriptSystemAccessPolicy, "ask") == 0)
-@@ -3524,6 +3552,21 @@ CelestiaCore::ScriptSystemAccessPolicy CelestiaCore::getScriptSystemAccessPolicy
+@@ -3511,6 +3539,21 @@ CelestiaCore::ScriptSystemAccessPolicy CelestiaCore::getScriptSystemAccessPolicy
      return scriptSystemAccessPolicy;
  }
  
@@ -302,7 +302,7 @@ index 5b6be71779012eebd66fb524af8210a372281777..e2c9f1049fd1aaf98f32c7b95e210a23
  {
      if (scriptSystemAccessPolicy == ScriptSystemAccessPolicy::Ask && scriptSystemAccessHandler.has_value())
 diff --git a/src/celestia/celestiacore.h b/src/celestia/celestiacore.h
-index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537d37ac0a5 100644
+index 3f4850a149868607e1520ec8a4b44c6617ea66a9..e7fb0bbe56d7de0e73ba494e7d69aa2ebf68bbf1 100644
 --- a/src/celestia/celestiacore.h
 +++ b/src/celestia/celestiacore.h
 @@ -49,6 +49,7 @@
@@ -327,7 +327,7 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
      enum class InteractionFlags : unsigned int
      {
          None                = 0x0,
-@@ -269,7 +277,7 @@ public:
+@@ -266,7 +274,7 @@ public:
      bool isCaptureActive();
      bool isRecording();
  
@@ -336,7 +336,7 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
      void cancelScript();
  
      int getHudDetail();
-@@ -426,6 +434,9 @@ public:
+@@ -423,6 +431,9 @@ public:
      ScriptSystemAccessPolicy getScriptSystemAccessPolicy() const;
      void setScriptSystemAccessPolicy(ScriptSystemAccessPolicy);
  
@@ -346,7 +346,7 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
      ScriptSystemAccessPolicy requestScriptSystemAccessPolicy();
  
      void setScriptSystemAccessHandler(const std::optional<std::function<ScriptSystemAccessPolicy()>>&);
-@@ -437,6 +448,7 @@ public:
+@@ -434,6 +445,7 @@ public:
      celestia::engine::TexturePaths* getTexturePaths() const noexcept { return texturePaths.get(); }
  
  private:
@@ -354,7 +354,7 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
      void charEnteredAutoComplete(const char*);
      void updateSelectionFromInput();
      void renderOverlay();
-@@ -474,22 +486,16 @@ private:
+@@ -469,22 +481,16 @@ private:
      celestia::TimeInfo timeInfo;
      Timer* timer{ nullptr };
  
@@ -380,7 +380,7 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
  
      std::string timeZoneName;      // Name of the current time zone
  
-@@ -554,6 +560,7 @@ private:
+@@ -548,6 +554,7 @@ private:
      bool needsUpdateFonts{ false };
  
      ScriptSystemAccessPolicy scriptSystemAccessPolicy { ScriptSystemAccessPolicy::Ask };
@@ -389,26 +389,26 @@ index 9b7da6439fefa499d67fe80a0fdf33b83a6c8c1e..2441f05f42e01280ed68f13db4c8f537
      std::unique_ptr<Console> console;
      std::ofstream m_logfile;
 diff --git a/src/celestia/configfile.cpp b/src/celestia/configfile.cpp
-index 42718b235f7747918cc0f79439bd38f29c17d4d4..dc2e4da5d13490afaee20605058e649f8e1f80dc 100644
+index 2130fe262eaafefa5055b45a5d8b51b62531e256..2aa61a5baa600d53476869c23eafc759dcd098ce 100644
 --- a/src/celestia/configfile.cpp
 +++ b/src/celestia/configfile.cpp
-@@ -351,6 +351,7 @@ ReadCelestiaConfig(const std::filesystem::path& filename,
-     applyString(config.temperatureScale, *configParams, "TemperatureScale"sv);
+@@ -358,6 +358,7 @@ ReadCelestiaConfig(const std::filesystem::path& filename,
      applyString(config.layoutDirection, *configParams, "LayoutDirection"sv);
      applyString(config.scriptSystemAccessPolicy, *configParams, "ScriptSystemAccessPolicy"sv);
+     applyString(config.homeObject, *configParams, "HomeObject"sv);
 +    applyString(config.scriptRunMode, *configParams, "ScriptRunMode"sv);
  
      applyNumber(config.consoleLogRows, *configParams, "LogSize"sv);
  
 diff --git a/src/celestia/configfile.h b/src/celestia/configfile.h
-index 01c443e10163d74a5a793ef3dac5819cb7682f60..e70b985b144ca91e4c69f973e5eec8bcea669909 100644
+index 574e1db3835803db6261870a5cbc788080bfa291..88e5c0cd782aaab7cdc3822470086d2da247f6e6 100644
 --- a/src/celestia/configfile.h
 +++ b/src/celestia/configfile.h
 @@ -146,6 +146,7 @@ struct CelestiaConfig
-     StarDetails::StarTextureSet starTextures{ };
+     StarDetails::StarTextureSet starTextures;
  
-     std::string scriptSystemAccessPolicy{ };
-+    std::string scriptRunMode{ };
+     std::string scriptSystemAccessPolicy;
++    std::string scriptRunMode;
  
      unsigned int consoleLogRows{ 200 };
  
@@ -806,7 +806,7 @@ index 0000000000000000000000000000000000000000..4a68efeb3801164b9b1060d5f22ac263
 +
 +} // namespace celestia::scripts
 diff --git a/src/celscript/lua/celx.cpp b/src/celscript/lua/celx.cpp
-index 4680ac27d6bf4160ec0235b1ae1e40d2f243540f..e31e2025a9fd122458997f1417e0d77e88516918 100644
+index bebba96e1baf2a078e0bed168a89da9352efa844..c27d6453e5e07473e34aa5fb049128fd27168f68 100644
 --- a/src/celscript/lua/celx.cpp
 +++ b/src/celscript/lua/celx.cpp
 @@ -430,8 +430,11 @@ static const char* readStreamChunk(lua_State* /*unused*/, void* udata, size_t* s
@@ -847,8 +847,8 @@ index 4680ac27d6bf4160ec0235b1ae1e40d2f243540f..e31e2025a9fd122458997f1417e0d77e
 +            m_ioPromptActive = true;
 +            timeout = getTime() + 1.0;
              lua_pushstring(state, "celestia-savedrenderflags");
-             void* userData = lua_newuserdata(state, sizeof(RenderFlags));
-             new (userData) RenderFlags(appCore->getRenderer()->getRenderFlags());
+             if (void* userData = lua_newuserdata(state, sizeof(RenderFlags)); userData)
+                 std::construct_at(static_cast<RenderFlags*>(userData), appCore->getRenderer()->getRenderFlags());
 @@ -789,7 +796,6 @@ bool LuaState::tick(double dt)
                                "y = yes, ESC = cancel script, any other key = no"),
                                0, 0,
@@ -889,10 +889,10 @@ index aa35cd42c32bff3f821fd3ee51633d6cf1842436..a00720de2b2943949fb005ead7cbed42
  
  celestia::View* getViewByObserver(const CelestiaCore*, const Observer*);
 diff --git a/src/celscript/lua/celx_celestia.cpp b/src/celscript/lua/celx_celestia.cpp
-index f09c5e987328150e6b7c7cf61b497733e9768802..7cf34e990a70ca31d66911ae91b556bf86beb08d 100644
+index 2ca1af0e7f1acd2cdf6a3c117e3dfe488c47e2d4..7ddf4554817302cf4f4784be6251e46792254786 100644
 --- a/src/celscript/lua/celx_celestia.cpp
 +++ b/src/celscript/lua/celx_celestia.cpp
-@@ -2102,6 +2102,7 @@ static int celestia_requestkeyboard(lua_State* l)
+@@ -2103,6 +2103,7 @@ static int celestia_requestkeyboard(lua_State* l)
          mode = mode & ~Hud::TextEnterMode::PassToScript;
      }
      appCore->setTextEnterMode(mode);
@@ -900,7 +900,7 @@ index f09c5e987328150e6b7c7cf61b497733e9768802..7cf34e990a70ca31d66911ae91b556bf
  
      return 0;
  }
-@@ -2245,12 +2246,31 @@ static int celestia_getscriptpath(lua_State* l)
+@@ -2246,12 +2247,31 @@ static int celestia_getscriptpath(lua_State* l)
  
  static int celestia_runscript(lua_State* l)
  {
