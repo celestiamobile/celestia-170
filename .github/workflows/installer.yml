@@ -19,8 +19,6 @@ jobs:
   build-installer:
     name: "installer-${{matrix.variant}}"
     runs-on: ${{matrix.os}}
-    outputs:
-      patches-failed: ${{ steps.patches.outputs.failed }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,9 +28,6 @@ jobs:
             os: windows-latest
           - variant: x86
             platform: x86
-            os: windows-latest
-          - variant: x64-patched
-            platform: x64
             os: windows-latest
 
     steps:
@@ -45,20 +40,6 @@ jobs:
         repository: CelestiaProject/Celestia
         path: 'celestia'
         submodules: true
-
-    - name: Apply Celestia patches
-      id: patches
-      if: matrix.variant == 'x64-patched'
-      shell: bash
-      working-directory: celestia
-      run: |
-        while IFS=' ' read -r patch _description; do
-          [[ -z "$patch" ]] && continue
-          if ! git apply --index "$GITHUB_WORKSPACE/.github/patches/$patch"; then
-            echo "failed=true" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-        done < "$GITHUB_WORKSPACE/.github/patches/series"
 
     - name: Checkout CelestiaContent
       uses: actions/checkout@v7
@@ -273,11 +254,7 @@ jobs:
   release:
     name: "Create Release"
     needs: build-installer
-    if: >-
-      ${{ !cancelled() &&
-          (github.event_name == 'push' || github.event_name == 'schedule') &&
-          (needs.build-installer.result == 'success' ||
-           needs.build-installer.outputs.patches-failed == 'true') }}
+    if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -323,45 +300,12 @@ jobs:
           artifacts/celestia-installer-x64/CelestiaInstaller-x64.exe
           artifacts/celestia-installer-x86/CelestiaInstaller-x86.exe
         )
-        patched_asset=artifacts/celestia-installer-x64-patched/CelestiaInstaller-x64-patched.exe
-        DOWNLOAD_NOTES="For 64-bit Windows, try [Celestia with patches](https://github.com/${{ github.repository }}/releases/download/latest/CelestiaInstaller-x64-patched.exe), which includes additional improvements and fixes. Standard unpatched x64 and x86 installers are also available below."
-        if [[ -f "$patched_asset" ]]; then
-          assets+=("$patched_asset")
-          PATCH_NOTES="Built successfully with the configured patches below."
-        else
-          PATCHED_DATE=
-          if [[ "$release_exists" == true ]]; then
-            PATCHED_DATE=$(gh api "repos/${{ github.repository }}/releases/tags/latest" \
-              --jq '.assets[] | select(.name == "CelestiaInstaller-x64-patched.exe") | .updated_at')
-          fi
-          if [[ -n "$PATCHED_DATE" ]]; then
-            PATCH_NOTES="The patched x64 installer is **outdated**: patches could not be applied to this build, so the last successful installer, published on **${PATCHED_DATE}**, is retained."
-            DOWNLOAD_NOTES+=" **The patched download is an older successful build; see its publication date below.**"
-          else
-            PATCH_NOTES="The patches could not be applied, and no previously successful patched x64 installer is available."
-            DOWNLOAD_NOTES="The patched x64 variant is currently unavailable. Please use a standard x64 or x86 installer below."
-          fi
-          echo "::warning::Patched x64 installer unavailable; retaining any existing release asset."
-        fi
-        PATCH_LIST=$(
-          while IFS=' ' read -r patch description; do
-            [[ -z "$patch" ]] && continue
-            printf -- '- [%.7s](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/.github/patches/%s): %s\n' "$patch" "$patch" "$description"
-          done < .github/patches/series
-        )
-
         cat > release-notes.md <<EOF
         Rolling pre-release built from CelestiaProject/Celestia master.
 
-        ${DOWNLOAD_NOTES}
+        Standard x64 and x86 installers for Windows are available below.
 
         Built on $(date -u '+%Y-%m-%d %H:%M UTC')
-
-        **Patched x64 installer:**
-        ${PATCH_NOTES}
-
-        **Configured patches for patched x64 builds (retained installers may differ):**
-        ${PATCH_LIST}
 
         **Recent Celestia commits:**
         ${CELESTIA_COMMITS}
