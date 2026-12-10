@@ -326,7 +326,12 @@ jobs:
         else
           gh release create latest "${assets[@]}" \
             --repo ${{ github.repository }} \
+            --target ${{ github.sha }} \
             --title "Latest Build" \
             --notes-file release-notes.md \
             --prerelease
         fi
+
+        gh api --method PATCH repos/${{ github.repository }}/git/refs/tags/latest \
+          -f sha=${{ github.sha }} \
+          -F force=true
